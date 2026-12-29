@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `Agent.start()` no longer registers its handlers again when the agent was
+  started before (`stop()` then `start()`) or when an earlier `start()` failed,
+  e.g. because Redis was not up yet. Each extra call gave every handler one more
+  consumer group, so it ran one more time for every message. Applies to all
+  transports.
+
 ## [0.9.0] - 2026-11-10
 
 ### Added
