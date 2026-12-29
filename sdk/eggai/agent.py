@@ -40,6 +40,8 @@ class Agent:
         self._subscriptions: list[
             tuple[str, Callable[[dict[str, Any]], asyncio.Future], dict]
         ] = []
+        # How many of _subscriptions the transport already has, see start().
+        self._registered_count = 0
         self._started = False
         self._stop_registered = False
 
@@ -213,11 +215,15 @@ class Agent:
         if self._started:
             return
 
-        for channel, handler, kwargs in self._subscriptions:
+        # A transport keeps its subscriptions across disconnect(), and after a
+        # connect() that failed. Registering them again on the next start() would
+        # give every handler a second consumer group and run it twice per message.
+        for channel, handler, kwargs in self._subscriptions[self._registered_count :]:
             handler_name = self._name + "-" + handler.__name__
             HANDLERS_IDS[handler_name] += 1
             kwargs["handler_id"] = f"{handler_name}-{HANDLERS_IDS[handler_name]}"
             await self._get_transport().subscribe(channel, handler, **kwargs)
+            self._registered_count += 1
 
         await self._get_transport().connect()
         self._started = True

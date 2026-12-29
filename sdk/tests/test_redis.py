@@ -2697,3 +2697,37 @@ async def test_group_monitor_backs_off_a_subscriber_that_keeps_stopping(
     assert id(sub) not in transport._restart_states
     await monitor_pass(1.0)
     assert sub.starts == 6
+
+
+@pytest.mark.asyncio
+async def test_restarted_agent_keeps_its_consumer_group():
+    """stop() + start() must reuse the handler's group: a second group would get
+    its own copy of every message and run the handler twice."""
+    test_id = uuid.uuid4().hex[:8]
+    transport = RedisTransport()
+    channel = Channel(f"test-restart-{test_id}", transport=transport)
+    agent = Agent(f"restart-{test_id}", transport=transport)
+    received = []
+
+    @agent.subscribe(channel=channel)
+    async def handler(message):
+        received.append(message["n"])
+
+    await agent.start()
+    await channel.publish({"n": 1})
+    await asyncio.sleep(0.5)
+    await agent.stop()
+
+    await agent.start()
+    await channel.publish({"n": 2})
+    await asyncio.sleep(0.5)
+
+    client = redis.Redis(decode_responses=True)
+    try:
+        groups = [g["name"] for g in await client.xinfo_groups(channel.get_name())]
+    finally:
+        await client.aclose()
+        await agent.stop()
+
+    assert received == [1, 2]
+    assert groups == [f"restart-{test_id}-handler-1"]
